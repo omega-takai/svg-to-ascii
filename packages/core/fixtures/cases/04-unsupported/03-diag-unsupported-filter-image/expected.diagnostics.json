@@ -1,0 +1,26 @@
+[
+  {
+    "code": "UNSUPPORTED_ELEMENT",
+    "severity": "warning",
+    "action": "skipped",
+    "target": "<filter>",
+    "count": 1,
+    "message": "SVG filters are not supported."
+  },
+  {
+    "code": "UNSUPPORTED_ELEMENT",
+    "severity": "warning",
+    "action": "skipped",
+    "target": "<image>",
+    "count": 1,
+    "message": "Raster <image> elements are not supported."
+  },
+  {
+    "code": "UNSUPPORTED_ATTRIBUTE",
+    "severity": "warning",
+    "action": "skipped",
+    "target": "filter",
+    "count": 1,
+    "message": "Attribute \"filter\" is not supported and was ignored."
+  }
+]

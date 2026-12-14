@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-50 -50 100 100" fill="none" stroke="currentColor">
+  <g transform="translate(10, -10) scale(1.2, 0.8)">
+    <g transform="rotate(45 0 0)">
+      <rect x="-15" y="-15" width="30" height="30" />
+      <line x1="-20" y1="0" x2="20" y2="0" />
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,11 @@
+[
+  {
+    "code": "DEGRADED_FEATURE",
+    "severity": "warning",
+    "action": "fallback",
+    "target": "fill",
+    "count": 2,
+    "message": "Filled shapes without stroke are drawn as outlines.",
+    "suggestion": "Prefer stroke-based (outline) icons."
+  }
+]

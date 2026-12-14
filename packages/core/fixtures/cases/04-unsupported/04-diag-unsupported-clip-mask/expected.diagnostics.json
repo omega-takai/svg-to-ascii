@@ -1,0 +1,34 @@
+[
+  {
+    "code": "UNSUPPORTED_ELEMENT",
+    "severity": "warning",
+    "action": "skipped",
+    "target": "<clipPath>",
+    "count": 1,
+    "message": "Clipping paths are not supported."
+  },
+  {
+    "code": "UNSUPPORTED_ELEMENT",
+    "severity": "warning",
+    "action": "skipped",
+    "target": "<mask>",
+    "count": 1,
+    "message": "Masks are not supported."
+  },
+  {
+    "code": "UNSUPPORTED_ATTRIBUTE",
+    "severity": "warning",
+    "action": "skipped",
+    "target": "clip-path",
+    "count": 1,
+    "message": "Attribute \"clip-path\" is not supported and was ignored."
+  },
+  {
+    "code": "UNSUPPORTED_ATTRIBUTE",
+    "severity": "warning",
+    "action": "skipped",
+    "target": "mask",
+    "count": 1,
+    "message": "Attribute \"mask\" is not supported and was ignored."
+  }
+]

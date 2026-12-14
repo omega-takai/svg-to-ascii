@@ -1,0 +1,5 @@
+{
+  "limits": {
+    "maxPathCommands": 10
+  }
+}

@@ -1,0 +1,11 @@
+[
+  {
+    "code": "LIMIT_EXCEEDED",
+    "severity": "error",
+    "action": "skipped",
+    "target": "commands",
+    "count": 1,
+    "message": "Maximum path command count (10) exceeded.",
+    "suggestion": "Simplify paths or increase limits.maxPathCommands."
+  }
+]

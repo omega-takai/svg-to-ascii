@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+  <filter id="blur"><feGaussianBlur stdDeviation="1"/></filter>
+  <image href="sample.png" x="2" y="2" width="8" height="8"/>
+  <rect x="12" y="4" width="10" height="16" filter="url(#blur)"/>
+</svg>

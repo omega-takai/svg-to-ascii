@@ -1,0 +1,22 @@
+{
+  "name": "@svg-line-ascii/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "preact": "^11.3.0",
+    "svg-line-ascii": "workspace:*"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.29.19",
+    "@preact/preset-vite": "^2.10.6",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

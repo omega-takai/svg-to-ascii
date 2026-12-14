@@ -1,0 +1,2 @@
+packages/core/fixtures/** text eol=lf
+packages/core/test/__golden__/** text eol=lf

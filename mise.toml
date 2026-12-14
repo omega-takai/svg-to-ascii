@@ -1,0 +1,44 @@
+[tools]
+node = "26"
+pnpm = "11"
+
+[tasks.install]
+description = "依存関係をインストール"
+run = "pnpm install"
+
+[tasks.dev]
+description = "プレイグラウンドの開発サーバー起動"
+run = "pnpm --filter @svg-line-ascii/web dev"
+
+[tasks."build:core"]
+description = "core ライブラリをビルド"
+run = "pnpm --filter svg-line-ascii build"
+
+[tasks."build:web"]
+description = "Web プレイグラウンドをビルド"
+depends = ["build:core"]
+run = "pnpm --filter @svg-line-ascii/web build"
+
+[tasks.build]
+description = "すべてをビルド"
+depends = ["build:web"]
+
+[tasks.test]
+description = "すべてのテストを実行"
+run = "pnpm -r test"
+
+[tasks."test:update"]
+description = "ゴールデンスナップショット更新"
+run = "pnpm --filter svg-line-ascii exec vitest run -u"
+
+[tasks.typecheck]
+description = "型チェックを実行"
+run = "pnpm -r typecheck"
+
+[tasks.preview]
+description = "ビルド済み Web アプリのプレビュー起動"
+run = "pnpm --filter @svg-line-ascii/web preview"
+
+[tasks.check]
+description = "CI と同じ検証（型・テスト・ビルド）"
+depends = ["typecheck", "test", "build"]

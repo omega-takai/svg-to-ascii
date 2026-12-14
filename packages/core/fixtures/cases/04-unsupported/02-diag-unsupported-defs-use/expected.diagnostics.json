@@ -1,0 +1,20 @@
+[
+  {
+    "code": "UNSUPPORTED_ELEMENT",
+    "severity": "warning",
+    "action": "skipped",
+    "target": "<defs>",
+    "count": 1,
+    "message": "Referenced content in <defs> is not resolved.",
+    "suggestion": "Inline or unlink referenced elements (e.g. disable SVGO reusePaths)."
+  },
+  {
+    "code": "UNSUPPORTED_ELEMENT",
+    "severity": "warning",
+    "action": "skipped",
+    "target": "<use>",
+    "count": 2,
+    "message": "Referenced <use> content is not resolved.",
+    "suggestion": "Inline or unlink referenced elements."
+  }
+]
