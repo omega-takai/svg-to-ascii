@@ -16,39 +16,23 @@ import {
 import { parseXml } from '../xml/scanner.js';
 import { getCharsetTable, type CharsetTable } from './charset.js';
 import { collectShapes } from './collect.js';
-import { RasterGrid, resolveCell, resolveCellRich } from './raster.js';
+import {
+  RasterGrid,
+  resolveCellFromState,
+  resolveCellRichFromState,
+  type ResolvedCellState,
+} from './raster.js';
 
 function resolveGridChar(
-  grid: RasterGrid,
-  idx: number,
+  state: ResolvedCellState,
+  dotFlag: number,
   charset: CharsetPreset,
   table: CharsetTable,
 ): string {
   if (charset === 'ascii-rich') {
-    const wt = grid.wTotal[idx];
-    const yAvg = wt > 0 ? grid.ySum[idx] / wt : 0.5;
-    const slopeDeg = wt > 0 ? grid.slopeSum[idx] / wt : 0;
-    return resolveCellRich(
-      grid.ortho[idx],
-      grid.diag[idx],
-      grid.wH[idx],
-      grid.wV[idx],
-      grid.wD[idx],
-      grid.dot[idx],
-      yAvg,
-      slopeDeg,
-      table,
-    );
+    return resolveCellRichFromState(state, dotFlag, table);
   }
-  return resolveCell(
-    grid.ortho[idx],
-    grid.diag[idx],
-    grid.wH[idx],
-    grid.wV[idx],
-    grid.wD[idx],
-    grid.dot[idx],
-    table,
-  );
+  return resolveCellFromState(state, dotFlag, table);
 }
 
 function validateDimension(value: number | undefined, name: string): void {
@@ -229,6 +213,7 @@ export function renderSvgToAscii<F extends OutputFormat = 'string'>(
   }
 
   const table = getCharsetTable(charset);
+  const states = grid.resolveAllCells();
   const w = grid.width;
   const h = grid.height;
 
@@ -239,7 +224,8 @@ export function renderSvgToAscii<F extends OutputFormat = 'string'>(
       const row: string[] = new Array(w);
       const base = y * w;
       for (let x = 0; x < w; x++) {
-        row[x] = resolveGridChar(grid, base + x, charset, table);
+        const idx = base + x;
+        row[x] = resolveGridChar(states[idx], grid.dot[idx], charset, table);
       }
       rows[y] = row;
     }
@@ -251,7 +237,7 @@ export function renderSvgToAscii<F extends OutputFormat = 'string'>(
       const base = y * w;
       for (let x = 0; x < w; x++) {
         const idx = base + x;
-        const char = resolveGridChar(grid, idx, charset, table);
+        const char = resolveGridChar(states[idx], grid.dot[idx], charset, table);
         const sIdx = grid.srcIdx[idx];
         const cell: Cell = { char, x, y };
         if (sIdx >= 0 && shapes[sIdx]?.sourceId !== undefined) {
@@ -268,7 +254,8 @@ export function renderSvgToAscii<F extends OutputFormat = 'string'>(
       let line = '';
       const base = y * w;
       for (let x = 0; x < w; x++) {
-        line += resolveGridChar(grid, base + x, charset, table);
+        const idx = base + x;
+        line += resolveGridChar(states[idx], grid.dot[idx], charset, table);
       }
       lines[y] = line;
     }

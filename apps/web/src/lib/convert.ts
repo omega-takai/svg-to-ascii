@@ -10,7 +10,6 @@ export type ConvertStatus = 'ok' | 'warning' | 'error' | 'strict-stopped' | 'too
 
 export interface ConvertOptions {
   width: number;
-  aspectRatio: number;
   charset: CharsetPreset;
   strict: boolean;
 }
@@ -49,7 +48,6 @@ export function convertSvg(svg: string, options: ConvertOptions): ConvertOutcome
   try {
     const res = renderSvgToAscii(svg, {
       width: options.width,
-      aspectRatio: options.aspectRatio,
       charset: options.charset,
       strict: options.strict,
       format: 'string',

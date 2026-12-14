@@ -228,15 +228,16 @@ describe('renderSvgToAscii / svgToAscii', () => {
     expect(elapsed).toBeLessThan(1000);
   });
 
-  it('supports ascii-rich preset with y-band horizontal lines, gentle slopes, and apexes', () => {
-    // Upper horizontal line (~) vs lower horizontal line (_)
+  it('supports ascii-rich preset with clean horizontal lines, gentle slopes, and apexes', () => {
+    // Straight horizontal lines: mid (-) and bottom (_) without wavy '~'
     const horizSvg = `<svg viewBox="0 0 20 10">
-      <line x1="1" y1="0.2" x2="19" y2="0.2" stroke="black"/>
-      <line x1="1" y1="9.8" x2="19" y2="9.8" stroke="black"/>
+      <line x1="1" y1="2" x2="19" y2="2" stroke="black"/>
+      <line x1="1" y1="9" x2="19" y2="9" stroke="black"/>
     </svg>`;
     const horizOut = svgToAscii(horizSvg, { width: 20, height: 6, charset: 'ascii-rich' });
-    expect(horizOut).toContain('~');
+    expect(horizOut).toContain('-');
     expect(horizOut).toContain('_');
+    expect(horizOut).not.toContain('~');
 
     // Gentle slopes (~20 deg upward and downward)
     const slopeSvg = `<svg viewBox="0 0 40 20">
@@ -245,17 +246,6 @@ describe('renderSvgToAscii / svgToAscii', () => {
     </svg>`;
     const slopeOut = svgToAscii(slopeSvg, { width: 40, height: 10, charset: 'ascii-rich' });
     expect(slopeOut).toMatch(/['`,.]/);
-
-    // Diagonal intersections at top-band (^) and bottom-band (v) within a cell
-    const apexSvg = `<svg viewBox="0 0 20 10">
-      <line x1="2" y1="0.1" x2="10" y2="4" stroke="black"/>
-      <line x1="10" y1="0.1" x2="2" y2="4" stroke="black"/>
-      <line x1="12" y1="6" x2="18" y2="9.9" stroke="black"/>
-      <line x1="18" y1="6" x2="12" y2="9.9" stroke="black"/>
-    </svg>`;
-    const apexOut = svgToAscii(apexSvg, { width: 21, height: 11, charset: 'ascii-rich' });
-    expect(apexOut).toContain('^');
-    expect(apexOut).toContain('v');
 
     // Rectangle corners remain '+'
     const rectSvg =

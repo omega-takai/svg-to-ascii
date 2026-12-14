@@ -8,49 +8,81 @@ export const ORTHO_W = 8;
 export const DIAG_SLASH = 1;
 export const DIAG_BACK = 2;
 
-const MIN_WEIGHT = 0.25;
-const DEG_22_5 = Math.PI / 8;
-const DEG_67_5 = (3 * Math.PI) / 8;
+const AXES_RAD = [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4] as const;
+const HYSTERESIS_BONUS = 0.18;
+const MIN_ABS_WEIGHT = 0.14;
+const MIN_PORT_RATIO = 0.22;
+const EDGE_EPS = 0.06;
+const NMS_CENTROID_DIST_THRESHOLD = 0.55;
+
+export type YBand = 'top' | 'upper' | 'mid' | 'lower' | 'bottom';
+export type ApexKind = 'none' | 'top' | 'bottom' | 'left' | 'right';
+
+export interface CellRichMeta {
+  yBand: YBand;
+  meanU: number;
+  meanV: number;
+  slopeDeg: number;
+  apex: ApexKind;
+  isCurvedCorner: boolean;
+}
+
+export interface ResolvedCellState {
+  mask: number; // bits 0..3: N,E,S,W; bit 4: SLASH (/); bit 5: BACK (\)
+  isMicroLoop: boolean;
+  isCurvedCorner: boolean;
+  meta: CellRichMeta;
+}
 
 export class RasterGrid {
   readonly width: number;
   readonly height: number;
-  readonly ortho: Uint8Array;
-  readonly diag: Uint8Array;
-  readonly wH: Float32Array;
-  readonly wV: Float32Array;
-  readonly wD: Float32Array;
-  readonly dot: Uint8Array;
-  readonly ySum: Float32Array;
-  readonly wTotal: Float32Array;
+  // Exact orthogonal edge bits from pure axis-aligned segments
+  readonly exactOrtho: Uint8Array;
+  // Soft-voted energy per cell: 4 floats per cell [H, \, V, /]
+  readonly axisEnergy: Float32Array;
+  // Half-cell port weights per cell: 4 floats per cell [N, E, S, W]
+  readonly portWeight: Float32Array;
+  readonly totalWeight: Float32Array;
+  readonly sumU: Float32Array;
+  readonly sumV: Float32Array;
   readonly slopeSum: Float32Array;
+  readonly entryTanX: Float32Array;
+  readonly entryTanY: Float32Array;
+  readonly exitTanX: Float32Array;
+  readonly exitTanY: Float32Array;
+  readonly turnAngleSum: Float32Array;
+  readonly segmentCount: Uint16Array;
+  readonly dot: Uint8Array;
   readonly srcIdx: Int32Array;
   readonly srcW: Float32Array;
-  private prevKind: 'h' | 'v' | 'd' | '' = '';
-  private prevCx = -1;
-  private prevCy = -1;
+
+  private lastAxis: 0 | 1 | 2 | 3 | -1 = -1;
 
   constructor(width: number, height: number) {
     this.width = width;
     this.height = height;
     const len = width * height;
-    this.ortho = new Uint8Array(len);
-    this.diag = new Uint8Array(len);
-    this.wH = new Float32Array(len);
-    this.wV = new Float32Array(len);
-    this.wD = new Float32Array(len);
-    this.dot = new Uint8Array(len);
-    this.ySum = new Float32Array(len);
-    this.wTotal = new Float32Array(len);
+    this.exactOrtho = new Uint8Array(len);
+    this.axisEnergy = new Float32Array(len * 4);
+    this.portWeight = new Float32Array(len * 4);
+    this.totalWeight = new Float32Array(len);
+    this.sumU = new Float32Array(len);
+    this.sumV = new Float32Array(len);
     this.slopeSum = new Float32Array(len);
+    this.entryTanX = new Float32Array(len);
+    this.entryTanY = new Float32Array(len);
+    this.exitTanX = new Float32Array(len);
+    this.exitTanY = new Float32Array(len);
+    this.turnAngleSum = new Float32Array(len);
+    this.segmentCount = new Uint16Array(len);
+    this.dot = new Uint8Array(len);
     this.srcIdx = new Int32Array(len).fill(-1);
     this.srcW = new Float32Array(len);
   }
 
   resetSubpath(): void {
-    this.prevKind = '';
-    this.prevCx = -1;
-    this.prevCy = -1;
+    this.lastAxis = -1;
   }
 
   private addSourceWeight(cellIdx: number, shapeIndex: number, weight: number): void {
@@ -69,6 +101,110 @@ export class RasterGrid {
     if (this.srcIdx[idx] === -1) {
       this.srcIdx[idx] = shapeIndex;
     }
+  }
+
+  private accumulateCellSegment(
+    cx: number,
+    cy: number,
+    u0: number,
+    v0: number,
+    u1: number,
+    v1: number,
+    aspectRatio: number,
+    shapeIndex: number,
+  ): void {
+    if (cx < 0 || cx >= this.width || cy < 0 || cy >= this.height) return;
+    const du = u1 - u0;
+    const dv = v1 - v0;
+    const visDy = dv / aspectRatio;
+    const w = Math.hypot(du, visDy);
+    if (w < 1e-6) return;
+
+    const idx = cy * this.width + cx;
+    const base4 = idx * 4;
+
+    // Visual-space orientation angle in [0, PI): 0=H, PI/4=\, PI/2=V, 3PI/4=/
+    let theta = Math.atan2(visDy, du);
+    if (theta < 0) theta += Math.PI;
+
+    let bestAxis: 0 | 1 | 2 | 3 = 0;
+    let bestScore = -1;
+    for (let k = 0; k < 4; k++) {
+      let diff = Math.abs(theta - AXES_RAD[k]);
+      if (diff > Math.PI * 0.5) diff = Math.PI - diff;
+      if (diff < Math.PI * 0.25) {
+        const cosVal = Math.cos(diff * 2);
+        let score = cosVal * cosVal;
+        if (k === this.lastAxis) {
+          score *= 1 + HYSTERESIS_BONUS;
+        }
+        this.axisEnergy[base4 + k] += w * score;
+        if (score > bestScore) {
+          bestScore = score;
+          bestAxis = k as 0 | 1 | 2 | 3;
+        }
+      }
+    }
+    this.lastAxis = bestAxis;
+
+    // Signed visual slope in (-90, 90]: positive = upward-right '/', negative = downward-right '\'
+    const signedSlopeDeg =
+      du === 0 ? 90 : (Math.atan2(du >= 0 ? -visDy : visDy, Math.abs(du)) * 180) / Math.PI;
+
+    this.totalWeight[idx] += w;
+    this.sumU[idx] += (u0 + u1) * 0.5 * w;
+    this.sumV[idx] += (v0 + v1) * 0.5 * w;
+    this.slopeSum[idx] += signedSlopeDeg * w;
+
+    // Half-cell port weights (N=0, E=1, S=2, W=3)
+    const minU = Math.min(u0, u1);
+    const maxU = Math.max(u0, u1);
+    const minV = Math.min(v0, v1);
+    const maxV = Math.max(v0, v1);
+
+    const reachN = Math.max(0, 0.5 - minV) * 2;
+    const reachS = Math.max(0, maxV - 0.5) * 2;
+    const reachW = Math.max(0, 0.5 - minU) * 2;
+    const reachE = Math.max(0, maxU - 0.5) * 2;
+
+    const absDu = Math.abs(du);
+    const absVisDy = Math.abs(visDy);
+    const vFactor = absVisDy / (absDu + absVisDy + 1e-6);
+    const hFactor = absDu / (absDu + absVisDy + 1e-6);
+
+    if (minV <= EDGE_EPS || reachN > 0.35) {
+      this.portWeight[base4 + 0] += w * reachN * (0.25 + 0.75 * vFactor);
+    }
+    if (maxU >= 1 - EDGE_EPS || reachE > 0.35) {
+      this.portWeight[base4 + 1] += w * reachE * (0.25 + 0.75 * hFactor);
+    }
+    if (maxV >= 1 - EDGE_EPS || reachS > 0.35) {
+      this.portWeight[base4 + 2] += w * reachS * (0.25 + 0.75 * vFactor);
+    }
+    if (minU <= EDGE_EPS || reachW > 0.35) {
+      this.portWeight[base4 + 3] += w * reachW * (0.25 + 0.75 * hFactor);
+    }
+
+    // Visual tangent tracking for curved corners, apexes, and micro-loops
+    const tx = du / w;
+    const ty = visDy / w;
+    if (this.segmentCount[idx] === 0) {
+      this.entryTanX[idx] = tx;
+      this.entryTanY[idx] = ty;
+    } else {
+      const prevTx = this.exitTanX[idx];
+      const prevTy = this.exitTanY[idx];
+      const cross = prevTx * ty - prevTy * tx;
+      const dotVal = prevTx * tx + prevTy * ty;
+      this.turnAngleSum[idx] += Math.atan2(cross, dotVal);
+    }
+    this.exitTanX[idx] = tx;
+    this.exitTanY[idx] = ty;
+    if (this.segmentCount[idx] < 65535) {
+      this.segmentCount[idx]++;
+    }
+
+    this.addSourceWeight(idx, shapeIndex, w);
   }
 
   rasterizeSegment(
@@ -125,187 +261,389 @@ export class RasterGrid {
     const physLen = Math.hypot(dx, physDy);
     if (physLen < 1e-9) return;
 
-    const signedSlopeDeg =
-      dx === 0 ? 90 : (Math.atan2(dx >= 0 ? -physDy : physDy, Math.abs(dx)) * 180) / Math.PI;
+    const isPureHoriz = Math.abs(physDy) < 1e-6;
+    const isPureVert = Math.abs(dx) < 1e-6;
 
-    const angle = Math.atan2(Math.abs(physDy), Math.abs(dx));
-    let kind: 'h' | 'v' | 'd';
-    let diagBit = 0;
-    if (angle < DEG_22_5) {
-      kind = 'h';
-    } else if (angle > DEG_67_5) {
-      kind = 'v';
-    } else {
-      kind = 'd';
-      diagBit = dx * dy > 0 ? DIAG_BACK : DIAG_SLASH;
+    // Exact endpoint-cell DDA stepping
+    let ix = Math.floor(x0);
+    let iy = Math.floor(y0);
+    const endX = Math.floor(x1);
+    const endY = Math.floor(y1);
+
+    const stepX = endX > ix ? 1 : endX < ix ? -1 : 0;
+    const stepY = endY > iy ? 1 : endY < iy ? -1 : 0;
+
+    const tDeltaX = dx !== 0 ? Math.abs(1 / dx) : Infinity;
+    const tDeltaY = dy !== 0 ? Math.abs(1 / dy) : Infinity;
+
+    let tMaxX = stepX > 0 ? (ix + 1 - x0) / dx : stepX < 0 ? (ix - x0) / dx : Infinity;
+    let tMaxY = stepY > 0 ? (iy + 1 - y0) / dy : stepY < 0 ? (iy - y0) / dy : Infinity;
+
+    if (tMaxX < 0) tMaxX = 0;
+    if (tMaxY < 0) tMaxY = 0;
+
+    let t = 0;
+    let steps = Math.abs(endX - ix) + Math.abs(endY - iy);
+
+    while (steps > 0) {
+      let axis: 'x' | 'y';
+      if (ix === endX) {
+        axis = 'y';
+      } else if (iy === endY) {
+        axis = 'x';
+      } else {
+        axis = tMaxX <= tMaxY ? 'x' : 'y';
+      }
+
+      let tCross = axis === 'x' ? tMaxX : tMaxY;
+      if (tCross < t) tCross = t;
+      if (tCross > 1) tCross = 1;
+
+      if (tCross > t) {
+        const u0 = Math.max(0, Math.min(1, x0 + t * dx - ix));
+        const v0 = Math.max(0, Math.min(1, y0 + t * dy - iy));
+        const u1 = Math.max(0, Math.min(1, x0 + tCross * dx - ix));
+        const v1 = Math.max(0, Math.min(1, y0 + tCross * dy - iy));
+        this.accumulateCellSegment(ix, iy, u0, v0, u1, v1, aspectRatio, shapeIndex);
+      }
+
+      if (axis === 'x') {
+        const nextIx = ix + stepX;
+        if (isPureHoriz && iy >= 0 && iy < this.height) {
+          if (ix >= 0 && ix < this.width) {
+            this.exactOrtho[iy * this.width + ix] |= stepX > 0 ? ORTHO_E : ORTHO_W;
+          }
+          if (nextIx >= 0 && nextIx < this.width) {
+            this.exactOrtho[iy * this.width + nextIx] |= stepX > 0 ? ORTHO_W : ORTHO_E;
+          }
+        }
+        ix = nextIx;
+        tMaxX += tDeltaX;
+      } else {
+        const nextIy = iy + stepY;
+        if (isPureVert && ix >= 0 && ix < this.width) {
+          if (iy >= 0 && iy < this.height) {
+            this.exactOrtho[iy * this.width + ix] |= stepY > 0 ? ORTHO_S : ORTHO_N;
+          }
+          if (nextIy >= 0 && nextIy < this.height) {
+            this.exactOrtho[nextIy * this.width + ix] |= stepY > 0 ? ORTHO_N : ORTHO_S;
+          }
+        }
+        iy = nextIy;
+        tMaxY += tDeltaY;
+      }
+
+      t = tCross;
+      steps--;
     }
 
-    const deposit = (cx: number, cy: number, w: number, localY: number): void => {
-      if (w <= 0 || cx < 0 || cx >= this.width || cy < 0 || cy >= this.height) {
-        return;
-      }
-      const idx = cy * this.width + cx;
-      if (kind === 'h') {
-        this.wH[idx] += w;
-      } else if (kind === 'v') {
-        this.wV[idx] += w;
-      } else {
-        this.wD[idx] += w;
-        this.diag[idx] |= diagBit;
-      }
-      this.ySum[idx] += localY * w;
-      this.wTotal[idx] += w;
-      this.slopeSum[idx] += signedSlopeDeg * w;
-      this.addSourceWeight(idx, shapeIndex, w);
-    };
+    if (1 > t) {
+      const u0 = Math.max(0, Math.min(1, x0 + t * dx - ix));
+      const v0 = Math.max(0, Math.min(1, y0 + t * dy - iy));
+      const u1 = Math.max(0, Math.min(1, x1 - ix));
+      const v1 = Math.max(0, Math.min(1, y1 - iy));
+      this.accumulateCellSegment(ix, iy, u0, v0, u1, v1, aspectRatio, shapeIndex);
+    }
+  }
 
-    const linkHoriz = (cx1: number, cx2: number, cy: number): void => {
-      if (cy < 0 || cy >= this.height) return;
-      const right = cx2 > cx1;
-      if (cx1 >= 0 && cx1 < this.width) {
-        this.ortho[cy * this.width + cx1] |= right ? ORTHO_E : ORTHO_W;
+  private getDominantAxis(idx: number): 0 | 1 | 2 | 3 {
+    const base4 = idx * 4;
+    let best: 0 | 1 | 2 | 3 = 0;
+    let bestVal = this.axisEnergy[base4];
+    for (let k = 1; k < 4; k++) {
+      const v = this.axisEnergy[base4 + k];
+      if (v > bestVal) {
+        bestVal = v;
+        best = k as 0 | 1 | 2 | 3;
       }
-      if (cx2 >= 0 && cx2 < this.width) {
-        this.ortho[cy * this.width + cx2] |= right ? ORTHO_W : ORTHO_E;
-      }
-    };
+    }
+    return best;
+  }
 
-    const linkVert = (cx: number, cy1: number, cy2: number): void => {
-      if (cx < 0 || cx >= this.width) return;
-      const down = cy2 > cy1;
-      if (cy1 >= 0 && cy1 < this.height) {
-        this.ortho[cy1 * this.width + cx] |= down ? ORTHO_S : ORTHO_N;
-      }
-      if (cy2 >= 0 && cy2 < this.height) {
-        this.ortho[cy2 * this.width + cx] |= down ? ORTHO_N : ORTHO_S;
-      }
-    };
+  resolveAllCells(): ResolvedCellState[] {
+    const len = this.width * this.height;
+    const states: ResolvedCellState[] = new Array(len);
 
-    // Pure axis-aligned segments: exact cell-count stepping preserves corner connectivity
-    if (dy === 0 || dx === 0) {
-      let ix = Math.floor(x0);
-      let iy = Math.floor(y0);
-      const endX = Math.floor(x1);
-      const endY = Math.floor(y1);
-      const stepX = endX > ix ? 1 : endX < ix ? -1 : 0;
-      const stepY = endY > iy ? 1 : endY < iy ? -1 : 0;
-      const tDeltaX = dx !== 0 ? Math.abs(1 / dx) : Infinity;
-      const tDeltaY = dy !== 0 ? Math.abs(1 / dy) : Infinity;
-      let tMaxX = stepX > 0 ? (ix + 1 - x0) / dx : stepX < 0 ? (ix - x0) / dx : Infinity;
-      let tMaxY = stepY > 0 ? (iy + 1 - y0) / dy : stepY < 0 ? (iy - y0) / dy : Infinity;
-      if (tMaxX < 0) tMaxX = 0;
-      if (tMaxY < 0) tMaxY = 0;
-
-      let t = 0;
-      let steps = Math.abs(endX - ix) + Math.abs(endY - iy);
-      while (steps > 0) {
-        const axis: 'x' | 'y' = ix === endX ? 'y' : 'x';
-        let tCross = axis === 'x' ? tMaxX : tMaxY;
-        if (tCross < t) tCross = t;
-        if (tCross > 1) tCross = 1;
-        const dt = tCross - t;
-        const tMid = (t + tCross) * 0.5;
-        deposit(ix, iy, dt * physLen, Math.max(0, Math.min(1, y0 + tMid * dy - iy)));
-
-        if (axis === 'x') {
-          const nextIx = ix + stepX;
-          linkHoriz(ix, nextIx, iy);
-          ix = nextIx;
-          tMaxX += tDeltaX;
-        } else {
-          const nextIy = iy + stepY;
-          linkVert(ix, iy, nextIy);
-          iy = nextIy;
-          tMaxY += tDeltaY;
-        }
-        t = tCross;
-        steps--;
-      }
-      const dtRem = 1 - t;
-      const tMidRem = (t + 1) * 0.5;
-      deposit(ix, iy, dtRem * physLen, Math.max(0, Math.min(1, y0 + tMidRem * dy - iy)));
-      this.prevKind = kind;
-      this.prevCx = ix;
-      this.prevCy = iy;
-      return;
+    for (let idx = 0; idx < len; idx++) {
+      states[idx] = this.resolveSingleCell(idx);
     }
 
-    // Diagonal / curved segments: half-integer center crossing along physical driving axis (|dx| >= |dy / r|)
-    if (Math.abs(dx) >= Math.abs(physDy)) {
-      const minXSeg = Math.min(x0, x1);
-      const maxXSeg = Math.max(x0, x1);
-      const kStart = Math.ceil(minXSeg - 0.5);
-      const kEnd = Math.floor(maxXSeg - 0.5);
+    this.suppressDoubleLines(states);
+    this.linkAdjacentOrtho(states);
+    return states;
+  }
 
-      if (kStart <= kEnd) {
-        const stepW = Math.min(physLen, physLen / Math.abs(dx));
-        const forward = dx > 0;
-        let prevCx = this.prevKind === 'h' ? this.prevCx : -1;
-        let prevCy = this.prevKind === 'h' ? this.prevCy : -1;
-        for (let cx = forward ? kStart : kEnd; forward ? cx <= kEnd : cx >= kStart; cx += forward ? 1 : -1) {
-          const t = (cx + 0.5 - x0) / dx;
-          const y = y0 + t * dy;
-          const cy = Math.floor(y);
-          deposit(cx, cy, stepW, Math.max(0, Math.min(1, y - cy)));
-          if (kind === 'h' && prevCx !== -1 && prevCy === cy && Math.abs(cx - prevCx) === 1) {
-            linkHoriz(prevCx, cx, cy);
-          }
-          prevCx = cx;
-          prevCy = cy;
-        }
-        this.prevKind = kind;
-        this.prevCx = prevCx;
-        this.prevCy = prevCy;
-      } else {
-        const mx = (x0 + x1) * 0.5;
-        const my = (y0 + y1) * 0.5;
-        const cx = Math.floor(mx);
-        const cy = Math.floor(my);
-        deposit(cx, cy, physLen, Math.max(0, Math.min(1, my - cy)));
-        if (kind === 'h' && this.prevKind === 'h' && this.prevCy === cy && Math.abs(cx - this.prevCx) === 1) {
-          linkHoriz(this.prevCx, cx, cy);
-        }
-        this.prevKind = kind;
-        this.prevCx = cx;
-        this.prevCy = cy;
+  private resolveSingleCell(idx: number): ResolvedCellState {
+    const exact = this.exactOrtho[idx];
+    const totalW = this.totalWeight[idx];
+    const base4 = idx * 4;
+    const eH = this.axisEnergy[base4 + 0];
+    const eBs = this.axisEnergy[base4 + 1];
+    const eV = this.axisEnergy[base4 + 2];
+    const eSl = this.axisEnergy[base4 + 3];
+
+    const meanU = totalW > 0 ? this.sumU[idx] / totalW : 0.5;
+    const meanV = totalW > 0 ? this.sumV[idx] / totalW : 0.5;
+    const slopeDeg = totalW > 0 ? this.slopeSum[idx] / totalW : 0;
+
+    const yBand: YBand =
+      meanV < 0.2
+        ? 'top'
+        : meanV < 0.4
+          ? 'upper'
+          : meanV <= 0.6
+            ? 'mid'
+            : meanV <= 0.8
+              ? 'lower'
+              : 'bottom';
+
+    const emptyMeta: CellRichMeta = {
+      yBand,
+      meanU,
+      meanV,
+      slopeDeg,
+      apex: 'none',
+      isCurvedCorner: false,
+    };
+
+    if (totalW < MIN_ABS_WEIGHT && exact === 0) {
+      return { mask: 0, isMicroLoop: false, isCurvedCorner: false, meta: emptyMeta };
+    }
+
+    // Protect small closed loops from collapsing into '+'
+    if (Math.abs(this.turnAngleSum[idx]) >= Math.PI * 1.5 && exact === 0) {
+      return {
+        mask: 0,
+        isMicroLoop: true,
+        isCurvedCorner: true,
+        meta: { ...emptyMeta, isCurvedCorner: true },
+      };
+    }
+
+    const diagMax = Math.max(eBs, eSl);
+    const orthoMax = Math.max(eH, eV);
+    const maxAxis = Math.max(diagMax, orthoMax);
+
+    let mask = exact;
+
+    // Exact orthogonal corners/junctions take priority when orthogonal energy is competitive
+    const exactPop = popcount4(exact);
+    if (exactPop >= 2 && orthoMax >= diagMax * 0.85) {
+      return {
+        mask: exact,
+        isMicroLoop: false,
+        isCurvedCorner: false,
+        meta: emptyMeta,
+      };
+    }
+
+    // Diagonal classification
+    if (diagMax >= MIN_ABS_WEIGHT && diagMax > orthoMax * 1.05) {
+      if (eSl >= diagMax * 0.55) mask |= DIAG_SLASH << 4;
+      if (eBs >= diagMax * 0.55) mask |= DIAG_BACK << 4;
+    }
+
+    // Orthogonal port projection (when not purely diagonal)
+    const pN = this.portWeight[base4 + 0];
+    const pE = this.portWeight[base4 + 1];
+    const pS = this.portWeight[base4 + 2];
+    const pW = this.portWeight[base4 + 3];
+    const maxPort = Math.max(pN, pE, pS, pW);
+
+    if (orthoMax >= diagMax * 0.9 || exact !== 0) {
+      if (eH >= eV && eH >= MIN_ABS_WEIGHT && exact === 0) {
+        const portCut = Math.max(MIN_ABS_WEIGHT * 0.5, maxPort * MIN_PORT_RATIO);
+        if (pE >= portCut) mask |= ORTHO_E;
+        if (pW >= portCut) mask |= ORTHO_W;
+        if ((mask & (ORTHO_E | ORTHO_W)) === 0) mask |= ORTHO_E | ORTHO_W;
+      } else if (eV > eH && eV >= MIN_ABS_WEIGHT && exact === 0) {
+        const portCut = Math.max(MIN_ABS_WEIGHT * 0.5, maxPort * MIN_PORT_RATIO);
+        if (pN >= portCut) mask |= ORTHO_N;
+        if (pS >= portCut) mask |= ORTHO_S;
+        if ((mask & (ORTHO_N | ORTHO_S)) === 0) mask |= ORTHO_N | ORTHO_S;
       }
-    } else {
-      const minYSeg = Math.min(y0, y1);
-      const maxYSeg = Math.max(y0, y1);
-      const kStart = Math.ceil(minYSeg - 0.5);
-      const kEnd = Math.floor(maxYSeg - 0.5);
+      // Also capture orthogonal corners formed by curved/non-exact orthogonal segments
+      if (eH >= MIN_ABS_WEIGHT && eV >= MIN_ABS_WEIGHT && Math.min(eH, eV) >= maxAxis * 0.35) {
+        const portCut = Math.max(MIN_ABS_WEIGHT * 0.5, maxPort * MIN_PORT_RATIO);
+        if (pN >= portCut) mask |= ORTHO_N;
+        if (pE >= portCut) mask |= ORTHO_E;
+        if (pS >= portCut) mask |= ORTHO_S;
+        if (pW >= portCut) mask |= ORTHO_W;
+      }
+    }
 
-      if (kStart <= kEnd) {
-        const stepW = Math.min(physLen, physLen / Math.abs(dy));
-        const forward = dy > 0;
-        let prevCx = this.prevKind === 'v' ? this.prevCx : -1;
-        let prevCy = this.prevKind === 'v' ? this.prevCy : -1;
-        for (let cy = forward ? kStart : kEnd; forward ? cy <= kEnd : cy >= kStart; cy += forward ? 1 : -1) {
-          const t = (cy + 0.5 - y0) / dy;
-          const x = x0 + t * dx;
-          const cx = Math.floor(x);
-          deposit(cx, cy, stepW, 0.5);
-          if (kind === 'v' && prevCy !== -1 && prevCx === cx && Math.abs(cy - prevCy) === 1) {
-            linkVert(cx, prevCy, cy);
-          }
-          prevCx = cx;
-          prevCy = cy;
+    const orthoBits = mask & 0x0f;
+    const isCorner =
+      orthoBits === (ORTHO_N | ORTHO_E) ||
+      orthoBits === (ORTHO_E | ORTHO_S) ||
+      orthoBits === (ORTHO_S | ORTHO_W) ||
+      orthoBits === (ORTHO_W | ORTHO_N);
+
+    // Strip weak orthogonal noise if clearly a diagonal line and not a corner
+    if ((mask & 0x30) !== 0 && !isCorner && exactPop < 2 && orthoMax < diagMax * 0.85) {
+      mask &= 0x30;
+    }
+
+    const isCurvedCorner =
+      isCorner &&
+      exact === 0 &&
+      ((this.segmentCount[idx] >= 2 && Math.abs(this.turnAngleSum[idx]) > 0.35) ||
+        diagMax > maxAxis * 0.4);
+
+    // Detect curve/polygon apex from entry/exit tangents
+    let apex: ApexKind = 'none';
+    if (this.segmentCount[idx] >= 2 && exact === 0) {
+      const etx = this.entryTanX[idx];
+      const ety = this.entryTanY[idx];
+      const xtx = this.exitTanX[idx];
+      const xty = this.exitTanY[idx];
+      if (Math.abs(this.turnAngleSum[idx]) > 0.5) {
+        if (ety < -0.25 && xty > 0.25 && etx * xtx > 0) {
+          apex = 'top';
+        } else if (ety > 0.25 && xty < -0.25 && etx * xtx > 0) {
+          apex = 'bottom';
+        } else if (etx < -0.25 && xtx > 0.25 && ety * xty > 0) {
+          apex = 'left';
+        } else if (etx > 0.25 && xtx < -0.25 && ety * xty > 0) {
+          apex = 'right';
         }
-        this.prevKind = kind;
-        this.prevCx = prevCx;
-        this.prevCy = prevCy;
+      }
+    }
+
+    return {
+      mask,
+      isMicroLoop: false,
+      isCurvedCorner,
+      meta: {
+        yBand,
+        meanU,
+        meanV,
+        slopeDeg,
+        apex,
+        isCurvedCorner,
+      },
+    };
+  }
+
+  private suppressDoubleLines(states: ResolvedCellState[]): void {
+    const cols = this.width;
+    const rows = this.height;
+    const suppress = new Uint8Array(cols * rows);
+
+    const isSimple = (idx: number): boolean => {
+      if (this.exactOrtho[idx] !== 0) return false;
+      const m = states[idx].mask;
+      if (m === 0) return false;
+      const o = m & 0x0f;
+      const d = (m >> 4) & 0x03;
+      if (d === 3) return false; // X intersection
+      const pop = popcount4(o);
+      if (pop >= 3) return false;
+      if (
+        o === (ORTHO_N | ORTHO_E) ||
+        o === (ORTHO_E | ORTHO_S) ||
+        o === (ORTHO_S | ORTHO_W) ||
+        o === (ORTHO_W | ORTHO_N)
+      ) {
+        return false;
+      }
+      return true;
+    };
+
+    // Check normal-direction neighbor AND horizontal neighbor for diagonal lines
+    const checkPair = (i: number, j: number, cA: number, rA: number, cB: number, rB: number, axis: 0 | 1 | 2 | 3): void => {
+      if (!isSimple(j)) return;
+      if (this.getDominantAxis(j) !== axis) return;
+      const wA = this.totalWeight[i];
+      const wB = this.totalWeight[j];
+      if (wA <= 0 || wB <= 0) return;
+
+      const gUa = cA + this.sumU[i] / wA;
+      const gVa = rA + this.sumV[i] / wA;
+      const gUb = cB + this.sumU[j] / wB;
+      const gVb = rB + this.sumV[j] / wB;
+
+      const du = gUb - gUa;
+      const dv = gVb - gVa;
+      let perpDist: number;
+      if (axis === 0) {
+        perpDist = Math.abs(dv);
+      } else if (axis === 2) {
+        perpDist = Math.abs(du);
+      } else if (axis === 1) {
+        // '\' direction is (1, 1) -> normal is (1, -1)/sqrt(2)
+        perpDist = Math.abs(du - dv) * Math.SQRT1_2;
       } else {
-        const mx = (x0 + x1) * 0.5;
-        const my = (y0 + y1) * 0.5;
-        const cx = Math.floor(mx);
-        const cy = Math.floor(my);
-        deposit(cx, cy, physLen, Math.max(0, Math.min(1, my - cy)));
-        if (kind === 'v' && this.prevKind === 'v' && this.prevCx === cx && Math.abs(cy - this.prevCy) === 1) {
-          linkVert(cx, this.prevCy, cy);
+        // '/' direction is (1, -1) -> normal is (1, 1)/sqrt(2)
+        perpDist = Math.abs(du + dv) * Math.SQRT1_2;
+      }
+
+      if (perpDist < NMS_CENTROID_DIST_THRESHOLD) {
+        suppress[wA >= wB ? j : i] = 1;
+      }
+    };
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        if (!isSimple(i)) continue;
+        const axis = this.getDominantAxis(i);
+
+        if (axis === 0 && r + 1 < rows) {
+          checkPair(i, (r + 1) * cols + c, c, r, c, r + 1, 0);
+        } else if (axis === 2 && c + 1 < cols) {
+          checkPair(i, r * cols + (c + 1), c, r, c + 1, r, 2);
+        } else if (axis === 1) {
+          if (c + 1 < cols && r - 1 >= 0) {
+            checkPair(i, (r - 1) * cols + (c + 1), c, r, c + 1, r - 1, 1);
+          }
+          // Steep diagonals (|slope| > 46 deg) advance ~1 col/row, so horizontal neighbors with close centroids are double-strokes
+          if (c + 1 < cols && Math.abs(states[i].meta.slopeDeg) > 46) {
+            checkPair(i, r * cols + (c + 1), c, r, c + 1, r, 1);
+          }
+        } else if (axis === 3) {
+          if (c + 1 < cols && r + 1 < rows) {
+            checkPair(i, (r + 1) * cols + (c + 1), c, r, c + 1, r + 1, 3);
+          }
+          if (c + 1 < cols && Math.abs(states[i].meta.slopeDeg) > 46) {
+            checkPair(i, r * cols + (c + 1), c, r, c + 1, r, 3);
+          }
         }
-        this.prevKind = kind;
-        this.prevCx = cx;
-        this.prevCy = cy;
+      }
+    }
+
+    for (let idx = 0; idx < states.length; idx++) {
+      if (suppress[idx]) {
+        states[idx].mask = 0;
+      }
+    }
+  }
+
+  private linkAdjacentOrtho(states: ResolvedCellState[]): void {
+    const cols = this.width;
+    const rows = this.height;
+    // Connect adjacent horizontal/vertical curve cells cleanly so box preset avoids stray half-stubs mid-line
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        const m = states[i].mask;
+        const o = m & 0x0f;
+        if (o === 0) continue;
+
+        if ((o & (ORTHO_E | ORTHO_W)) !== 0 && c + 1 < cols) {
+          const rightO = states[i + 1].mask & 0x0f;
+          if ((rightO & (ORTHO_E | ORTHO_W)) !== 0) {
+            states[i].mask |= ORTHO_E;
+            states[i + 1].mask |= ORTHO_W;
+          }
+        }
+        if ((o & (ORTHO_N | ORTHO_S)) !== 0 && r + 1 < rows) {
+          const downO = states[i + cols].mask & 0x0f;
+          if ((downO & (ORTHO_N | ORTHO_S)) !== 0) {
+            states[i].mask |= ORTHO_S;
+            states[i + cols].mask |= ORTHO_N;
+          }
+        }
       }
     }
   }
@@ -315,100 +653,105 @@ function popcount4(n: number): number {
   return (n & 1) + ((n >> 1) & 1) + ((n >> 2) & 1) + ((n >> 3) & 1);
 }
 
-export function resolveCell(
-  ortho: number,
-  diag: number,
-  wH: number,
-  wV: number,
-  wD: number,
-  dot: number,
+export function resolveCellFromState(
+  state: ResolvedCellState,
+  dotFlag: number,
   table: CharsetTable,
 ): string {
-  const wO = wH + wV;
-  const oBits = popcount4(ortho);
-
-  if (oBits >= 2 && wO >= wD) {
-    return table.ortho[ortho];
-  }
-  if (wD > wO && wD >= MIN_WEIGHT) {
-    if (diag === (DIAG_SLASH | DIAG_BACK)) return table.cross;
-    return diag & DIAG_SLASH ? table.slash : table.back;
-  }
-  if (ortho !== 0) {
-    return table.ortho[ortho];
-  }
-  if (wO >= MIN_WEIGHT) {
-    return wH >= wV ? table.hLine : table.vLine;
-  }
-  if (dot !== 0) {
+  if (state.isMicroLoop) {
     return table.dot;
   }
-  return ' ';
+  const mask = state.mask;
+  const o = mask & 0x0f;
+  const d = (mask >> 4) & 0x03;
+
+  if (o === 0 && d === 0) {
+    return dotFlag !== 0 ? table.dot : ' ';
+  }
+  if (d === 0) {
+    return table.ortho[o];
+  }
+  if (o === 0) {
+    if (d === (DIAG_SLASH | DIAG_BACK)) return table.cross;
+    return d & DIAG_SLASH ? table.slash : table.back;
+  }
+  // Mixed ortho + diag
+  if (popcount4(o) >= 2) {
+    return table.ortho[o];
+  }
+  if (d === (DIAG_SLASH | DIAG_BACK)) return table.cross;
+  return d & DIAG_SLASH ? table.slash : table.back;
 }
 
-export function resolveCellRich(
-  ortho: number,
-  diag: number,
-  wH: number,
-  wV: number,
-  wD: number,
-  dot: number,
-  yAvg: number,
-  slopeDeg: number,
+export function resolveCellRichFromState(
+  state: ResolvedCellState,
+  dotFlag: number,
   table: CharsetTable,
 ): string {
-  const yBand = yAvg < 0.33 ? 'top' : yAvg > 0.67 ? 'bot' : 'mid';
-  const wO = wH + wV;
-  const oBits = popcount4(ortho);
-
-  // Upward/downward convex apex where both diagonal directions meet
-  if (diag === (DIAG_SLASH | DIAG_BACK) && wD > wO && wD >= MIN_WEIGHT) {
-    return yBand === 'top' ? '^' : yBand === 'bot' ? 'v' : 'X';
+  if (state.isMicroLoop) {
+    return 'o';
+  }
+  const mask = state.mask;
+  if (mask === 0) {
+    return dotFlag !== 0 ? table.dot : ' ';
   }
 
-  // Orthogonal junction, corner, or horizontal/vertical segment
-  if (oBits >= 2 && wO >= wD) {
-    if (ortho === (ORTHO_E | ORTHO_W)) {
-      return yBand === 'top' ? '~' : yBand === 'bot' ? '_' : '-';
+  const o = mask & 0x0f;
+  const d = (mask >> 4) & 0x03;
+  const orthoCount = popcount4(o);
+  const { meta } = state;
+
+  if (orthoCount >= 3) return '+';
+  if (d === (DIAG_SLASH | DIAG_BACK)) {
+    if (meta.apex === 'top' || meta.yBand === 'top') return '^';
+    if (meta.apex === 'bottom' || meta.yBand === 'bottom') return 'v';
+    return 'X';
+  }
+
+  // Curve/polygon apex and left/right arcs
+  if (meta.apex === 'top') return '^';
+  if (meta.apex === 'bottom') return meta.yBand === 'bottom' ? '_' : 'v';
+  if (meta.apex === 'left') return '(';
+  if (meta.apex === 'right') return ')';
+
+  // 90-degree corners: curved vs sharp
+  if (orthoCount === 2) {
+    if (o === (ORTHO_E | ORTHO_S) || o === (ORTHO_S | ORTHO_W)) {
+      return meta.isCurvedCorner ? '.' : '+';
     }
-    return table.ortho[ortho];
-  }
-
-  // Gentle slope (10..35 deg or -35..-10 deg) when not a corner/junction
-  if (
-    ((slopeDeg > 10 && slopeDeg < 35) || (slopeDeg > -35 && slopeDeg < -10)) &&
-    wH + wD >= MIN_WEIGHT &&
-    oBits <= 1
-  ) {
-    if (slopeDeg > 0) {
-      return yBand === 'top' ? "'" : yBand === 'bot' ? ',' : '.';
+    if (o === (ORTHO_N | ORTHO_E)) {
+      return meta.isCurvedCorner ? "'" : '+';
     }
-    return yBand === 'top' ? '`' : yBand === 'bot' ? ',' : '.';
-  }
-
-  // Steep diagonal
-  if (wD > wO && wD >= MIN_WEIGHT) {
-    return diag & DIAG_SLASH ? table.slash : table.back;
-  }
-
-  // Single-bit orthogonal horizontal endpoint
-  if (ortho === ORTHO_E || ortho === ORTHO_W) {
-    return yBand === 'top' ? "'" : yBand === 'bot' ? '_' : '-';
-  }
-
-  if (ortho !== 0) {
-    return table.ortho[ortho];
-  }
-
-  if (wO >= MIN_WEIGHT) {
-    if (wH >= wV) {
-      return yBand === 'top' ? '~' : yBand === 'bot' ? '_' : '-';
+    if (o === (ORTHO_N | ORTHO_W)) {
+      return meta.isCurvedCorner ? '`' : '+';
     }
-    return table.vLine;
   }
 
-  if (dot !== 0) {
-    return table.dot;
+  // Pure horizontal line (|slope| <= 12 deg): keep straight lines clean ('-' or '_' on bottom band)
+  const absSlope = Math.abs(meta.slopeDeg);
+  if (absSlope <= 12 && (o === (ORTHO_E | ORTHO_W) || o === ORTHO_E || o === ORTHO_W)) {
+    if (d === 0) {
+      return meta.yBand === 'bottom' ? '_' : '-';
+    }
   }
-  return ' ';
+  if (o === (ORTHO_N | ORTHO_S) || o === ORTHO_N || o === ORTHO_S) {
+    if (d === 0) {
+      return '|';
+    }
+  }
+
+  // Slope x sub-cell yBand mapping for curves & diagonals
+  if (absSlope <= 12) {
+    return meta.yBand === 'bottom' ? '_' : '-';
+  }
+  if (absSlope <= 28) {
+    if (meta.yBand === 'top') return meta.slopeDeg > 0 ? "'" : '`';
+    if (meta.yBand === 'bottom') return '.';
+    if (meta.yBand === 'lower') return ',';
+    return '-';
+  }
+  if (absSlope <= 68) {
+    return meta.slopeDeg > 0 ? '/' : '\\';
+  }
+  return '|';
 }

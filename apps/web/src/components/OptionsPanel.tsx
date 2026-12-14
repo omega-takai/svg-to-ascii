@@ -12,11 +12,9 @@ const CHARSET_OPTIONS: readonly { value: CharsetPreset; label: string }[] = [
 
 interface OptionsPanelProps {
   width: number;
-  aspectRatio: number;
   charset: CharsetPreset;
   strict: boolean;
   onWidthChange: (width: number) => void;
-  onAspectRatioChange: (ratio: number) => void;
   onCharsetChange: (charset: CharsetPreset) => void;
   onStrictChange: (strict: boolean) => void;
 }
@@ -26,18 +24,11 @@ function clampInt(val: number, min: number, max: number, fallback: number): numb
   return Math.max(min, Math.min(max, Math.round(val)));
 }
 
-function clampRatio(val: number, min: number, max: number, fallback: number): number {
-  if (!Number.isFinite(val)) return fallback;
-  return Math.max(min, Math.min(max, Math.round(val * 100) / 100));
-}
-
 export function OptionsPanel({
   width,
-  aspectRatio,
   charset,
   strict,
   onWidthChange,
-  onAspectRatioChange,
   onCharsetChange,
   onStrictChange,
 }: OptionsPanelProps) {
@@ -94,43 +85,6 @@ export function OptionsPanel({
               </option>
             ))}
           </select>
-        </div>
-
-        <div class={styles.field}>
-          <label class={styles.label} for="opt-aspect-num">
-            文字縦横比（aspectRatio）
-          </label>
-          <div class={styles.rangeRow}>
-            <input
-              id="opt-aspect-range"
-              type="range"
-              min={0.3}
-              max={1.0}
-              step={0.05}
-              value={aspectRatio}
-              aria-label="文字縦横比スライダー"
-              onInput={(e) =>
-                onAspectRatioChange(
-                  clampRatio(Number((e.currentTarget as HTMLInputElement).value), 0.3, 1.0, 0.5),
-                )
-              }
-            />
-            <input
-              id="opt-aspect-num"
-              type="number"
-              class={styles.numInput}
-              min={0.3}
-              max={1.0}
-              step={0.05}
-              value={aspectRatio}
-              onChange={(e) =>
-                onAspectRatioChange(
-                  clampRatio(Number((e.currentTarget as HTMLInputElement).value), 0.3, 1.0, 0.5),
-                )
-              }
-            />
-          </div>
-          <p class={styles.hint}>文字セルの幅÷高さ。縦横の歪みを補正します</p>
         </div>
 
         <div class={styles.field}>

@@ -18,15 +18,14 @@ export function App() {
   const [immediateSeq, setImmediateSeq] = useState(0);
 
   const [width, setWidth] = useState(40);
-  const [aspectRatio, setAspectRatio] = useState(0.5);
   const [charset, setCharset] = useState<CharsetPreset>('ascii');
   const [strict, setStrict] = useState(false);
 
   const debouncedSvg = useDebouncedValue(svgInput, 250, immediateSeq);
 
   const outcome = useMemo(
-    () => convertSvg(debouncedSvg, { width, aspectRatio, charset, strict }),
-    [debouncedSvg, width, aspectRatio, charset, strict],
+    () => convertSvg(debouncedSvg, { width, charset, strict }),
+    [debouncedSvg, width, charset, strict],
   );
 
   const handleSampleSelect = (id: string, svg: string) => {
@@ -69,11 +68,9 @@ export function App() {
         <div class={styles.pane}>
           <OptionsPanel
             width={width}
-            aspectRatio={aspectRatio}
             charset={charset}
             strict={strict}
             onWidthChange={setWidth}
-            onAspectRatioChange={setAspectRatio}
             onCharsetChange={setCharset}
             onStrictChange={setStrict}
           />
