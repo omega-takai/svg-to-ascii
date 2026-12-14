@@ -1,0 +1,98 @@
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.count {
+  font-size: 0.78rem;
+  color: var(--fg-muted);
+}
+
+.countOver {
+  color: var(--err-fg);
+  font-weight: 600;
+}
+
+.fileBtn {
+  padding: 0.25rem 0.625rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.fileBtn:hover {
+  border-color: var(--accent);
+}
+
+.hiddenInput {
+  display: none;
+}
+
+.dropzone {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 0.15s;
+}
+
+.dragging {
+  border-color: var(--accent);
+  border-style: dashed;
+}
+
+.textarea {
+  display: block;
+  width: 100%;
+  min-height: 220px;
+  padding: 0.75rem;
+  border: none;
+  background: transparent;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  resize: vertical;
+  outline: none;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--accent);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.errorText {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--err-fg);
+}

@@ -1,0 +1,80 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.actionBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.meta {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.title {
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.dims {
+  font-size: 0.78rem;
+  color: var(--fg-muted);
+}
+
+.copyBtn {
+  padding: 0.35rem 0.85rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.copyBtn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.copyBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.note {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--fg-muted);
+}
+
+.outputWrap {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--mono-bg);
+  color: var(--mono-fg);
+  overflow: auto;
+  padding: 0.875rem;
+  box-shadow: var(--shadow);
+}
+
+.pre {
+  margin: 0;
+  font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, Menlo, monospace;
+  font-size: 14px;
+  line-height: 1;
+  font-variant-ligatures: none;
+  white-space: pre;
+  overflow: auto;
+}
+
+.empty {
+  padding: 2rem 1rem;
+  text-align: center;
+  font-size: 0.86rem;
+  color: var(--fg-muted);
+}
