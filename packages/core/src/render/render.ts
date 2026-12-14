@@ -28,11 +28,12 @@ function resolveGridChar(
   dotFlag: number,
   charset: CharsetPreset,
   table: CharsetTable,
+  spaceChar: string,
 ): string {
   if (charset === 'ascii-rich') {
-    return resolveCellRichFromState(state, dotFlag, table);
+    return resolveCellRichFromState(state, dotFlag, table, spaceChar);
   }
-  return resolveCellFromState(state, dotFlag, table);
+  return resolveCellFromState(state, dotFlag, table, spaceChar);
 }
 
 function validateDimension(value: number | undefined, name: string): void {
@@ -54,6 +55,14 @@ function validateCharset(value: CharsetPreset | undefined): CharsetPreset {
   if (value === undefined) return 'ascii';
   if (!CHARSET_PRESETS.includes(value)) {
     throw new RangeError(`Unsupported charset preset: ${String(value)}`);
+  }
+  return value;
+}
+
+function validateSpaceChar(value: string | undefined): string {
+  if (value === undefined) return ' ';
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new RangeError('Option "spaceChar" must be a non-empty string.');
   }
   return value;
 }
@@ -85,6 +94,7 @@ export function renderSvgToAscii<F extends OutputFormat = 'string'>(
   validateDimension(options?.height, 'height');
   const aspectRatio = validateAspectRatio(options?.aspectRatio);
   const charset = validateCharset(options?.charset);
+  const spaceChar = validateSpaceChar(options?.spaceChar);
   const strict = options?.strict ?? false;
   const format = (options?.format ?? 'string') as F;
   if (format !== 'string' && format !== 'grid' && format !== 'cells') {
@@ -225,7 +235,7 @@ export function renderSvgToAscii<F extends OutputFormat = 'string'>(
       const base = y * w;
       for (let x = 0; x < w; x++) {
         const idx = base + x;
-        row[x] = resolveGridChar(states[idx], grid.dot[idx], charset, table);
+        row[x] = resolveGridChar(states[idx], grid.dot[idx], charset, table, spaceChar);
       }
       rows[y] = row;
     }
@@ -237,7 +247,7 @@ export function renderSvgToAscii<F extends OutputFormat = 'string'>(
       const base = y * w;
       for (let x = 0; x < w; x++) {
         const idx = base + x;
-        const char = resolveGridChar(states[idx], grid.dot[idx], charset, table);
+        const char = resolveGridChar(states[idx], grid.dot[idx], charset, table, spaceChar);
         const sIdx = grid.srcIdx[idx];
         const cell: Cell = { char, x, y };
         if (sIdx >= 0 && shapes[sIdx]?.sourceId !== undefined) {
@@ -255,7 +265,7 @@ export function renderSvgToAscii<F extends OutputFormat = 'string'>(
       const base = y * w;
       for (let x = 0; x < w; x++) {
         const idx = base + x;
-        line += resolveGridChar(states[idx], grid.dot[idx], charset, table);
+        line += resolveGridChar(states[idx], grid.dot[idx], charset, table, spaceChar);
       }
       lines[y] = line;
     }

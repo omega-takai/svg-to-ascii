@@ -657,6 +657,7 @@ export function resolveCellFromState(
   state: ResolvedCellState,
   dotFlag: number,
   table: CharsetTable,
+  spaceChar = ' ',
 ): string {
   if (state.isMicroLoop) {
     return table.dot;
@@ -666,7 +667,7 @@ export function resolveCellFromState(
   const d = (mask >> 4) & 0x03;
 
   if (o === 0 && d === 0) {
-    return dotFlag !== 0 ? table.dot : ' ';
+    return dotFlag !== 0 ? table.dot : spaceChar;
   }
   if (d === 0) {
     return table.ortho[o];
@@ -687,13 +688,14 @@ export function resolveCellRichFromState(
   state: ResolvedCellState,
   dotFlag: number,
   table: CharsetTable,
+  spaceChar = ' ',
 ): string {
   if (state.isMicroLoop) {
     return 'o';
   }
   const mask = state.mask;
   if (mask === 0) {
-    return dotFlag !== 0 ? table.dot : ' ';
+    return dotFlag !== 0 ? table.dot : spaceChar;
   }
 
   const o = mask & 0x0f;

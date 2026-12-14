@@ -64,6 +64,7 @@ export interface BaseOptions {
   height?: number;
   aspectRatio?: number;
   charset?: CharsetPreset;
+  spaceChar?: string;
   strict?: boolean;
   onWarning?: (diagnostic: Diagnostic) => void;
   limits?: Partial<Limits>;

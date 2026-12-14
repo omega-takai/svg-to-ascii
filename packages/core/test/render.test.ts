@@ -277,4 +277,22 @@ describe('renderSvgToAscii / svgToAscii', () => {
     expect(arrow).not.toContain('\\\\');
     expect(arrow).not.toContain('//');
   });
+
+  it('supports custom spaceChar for non-monospace SNS output and validates empty spaceChar', () => {
+    const svg = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke="black" fill="none"/></svg>';
+    const braille = svgToAscii(svg, { width: 20, aspectRatio: 0.36, spaceChar: '\u2800' });
+    expect(braille).toContain('\u2800');
+    expect(braille).not.toContain(' ');
+
+    const richBraille = svgToAscii(svg, {
+      width: 20,
+      aspectRatio: 0.36,
+      charset: 'ascii-rich',
+      spaceChar: '\u2800',
+    });
+    expect(richBraille).toContain('\u2800');
+    expect(richBraille).not.toContain(' ');
+
+    expect(() => svgToAscii(svg, { spaceChar: '' })).toThrow(RangeError);
+  });
 });

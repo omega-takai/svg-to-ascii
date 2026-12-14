@@ -34,11 +34,12 @@ const svg = `<svg viewBox="0 0 24 24">
 const ascii = svgToAscii(svg, { width: 32, charset: 'box' });
 console.log(ascii);
 
-// 2. 診断情報付き API
+// 2. 診断情報付き API（通常環境・SNS 向けに spaceChar で点字空白 U+2800 等も指定可能）
 const result = renderSvgToAscii(svg, {
   width: 32,
   aspectRatio: 0.5,
   charset: 'rounded',
+  spaceChar: ' ', // 既定 ' '（SNS 等幅でない環境向けには '\u2800' と aspectRatio: 0.36 等を指定）
   format: 'string', // 'string' | 'grid' | 'cells'
 });
 

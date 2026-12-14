@@ -3,14 +3,25 @@ import { copyToClipboard } from '../lib/clipboard';
 import type { ConvertStatus } from '../lib/convert';
 import styles from './OutputPanel.module.css';
 
-interface OutputPanelProps {
+interface OutputCardProps {
+  title: string;
+  note: string;
   status: ConvertStatus;
   output: string;
   width: number;
   height: number;
+  variant: 'mono' | 'proportional';
 }
 
-export function OutputPanel({ status, output, width, height }: OutputPanelProps) {
+function OutputCard({
+  title,
+  note,
+  status,
+  output,
+  width,
+  height,
+  variant,
+}: OutputCardProps) {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -32,10 +43,10 @@ export function OutputPanel({ status, output, width, height }: OutputPanelProps)
   };
 
   return (
-    <section class={styles.panel} aria-label="出力結果">
+    <div class={styles.card}>
       <div class={styles.actionBar}>
         <div class={styles.meta}>
-          <span class={styles.title}>アスキーアート出力</span>
+          <span class={styles.title}>{title}</span>
           {width > 0 && height > 0 && (
             <span class={styles.dims}>
               {width} × {height}
@@ -52,7 +63,7 @@ export function OutputPanel({ status, output, width, height }: OutputPanelProps)
         </button>
       </div>
 
-      <p class={styles.note}>※ 貼り付け先でも等幅フォントが必要です（Unicode 罫線使用時は特に欧文等幅推奨）。</p>
+      <p class={styles.note}>{note}</p>
 
       <div class={styles.outputWrap}>
         {status === 'strict-stopped' ? (
@@ -62,9 +73,52 @@ export function OutputPanel({ status, output, width, height }: OutputPanelProps)
         ) : output.length === 0 ? (
           <div class={styles.empty}>変換結果がありません。</div>
         ) : (
-          <pre class={styles.pre}>{output}</pre>
+          <pre class={variant === 'mono' ? styles.preMono : styles.preProportional}>{output}</pre>
         )}
       </div>
+    </div>
+  );
+}
+
+interface OutputPanelProps {
+  status: ConvertStatus;
+  output: string;
+  width: number;
+  height: number;
+  snsOutput: string;
+  snsWidth: number;
+  snsHeight: number;
+}
+
+export function OutputPanel({
+  status,
+  output,
+  width,
+  height,
+  snsOutput,
+  snsWidth,
+  snsHeight,
+}: OutputPanelProps) {
+  return (
+    <section class={styles.panel} aria-label="出力結果">
+      <OutputCard
+        title="等幅フォント向け（GitHub・ターミナル・コード）"
+        note="※ 貼り付け先でも等幅フォントが必要です。"
+        status={status}
+        output={output}
+        width={width}
+        height={height}
+        variant="mono"
+      />
+      <OutputCard
+        title="通常環境向け（X / Twitter・掲示板・SNS）"
+        note="※ 点字空白（U+2800）と縦横比補正済み。スマホ X では幅 20〜30 文字が折り返さず見やすくなります。"
+        status={status}
+        output={snsOutput}
+        width={snsWidth}
+        height={snsHeight}
+        variant="proportional"
+      />
     </section>
   );
 }

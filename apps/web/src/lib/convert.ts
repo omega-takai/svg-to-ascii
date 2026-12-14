@@ -20,6 +20,9 @@ export interface ConvertOutcome {
   diagnostics: readonly Diagnostic[];
   width: number;
   height: number;
+  snsOutput: string;
+  snsWidth: number;
+  snsHeight: number;
   errorMessage?: string;
 }
 
@@ -41,6 +44,9 @@ export function convertSvg(svg: string, options: ConvertOptions): ConvertOutcome
       ],
       width: 0,
       height: 0,
+      snsOutput: '',
+      snsWidth: 0,
+      snsHeight: 0,
       errorMessage: `入力サイズが上限 (${DEFAULT_LIMITS.maxInputLength.toLocaleString()} 文字) を超えているため変換とプレビューを停止しました。`,
     };
   }
@@ -48,8 +54,19 @@ export function convertSvg(svg: string, options: ConvertOptions): ConvertOutcome
   try {
     const res = renderSvgToAscii(svg, {
       width: options.width,
+      aspectRatio: 0.5,
+      spaceChar: ' ',
       charset: options.charset,
       strict: options.strict,
+      format: 'string',
+    });
+
+    const snsRes = renderSvgToAscii(svg, {
+      width: options.width,
+      aspectRatio: 0.36,
+      spaceChar: '\u2800',
+      charset: options.charset,
+      strict: false,
       format: 'string',
     });
 
@@ -66,6 +83,9 @@ export function convertSvg(svg: string, options: ConvertOptions): ConvertOutcome
       diagnostics: res.diagnostics,
       width: res.width,
       height: res.height,
+      snsOutput: snsRes.output,
+      snsWidth: snsRes.width,
+      snsHeight: snsRes.height,
     };
   } catch (err) {
     if (err instanceof SvgAsciiUnsupportedError) {
@@ -75,6 +95,9 @@ export function convertSvg(svg: string, options: ConvertOptions): ConvertOutcome
         diagnostics: err.diagnostics,
         width: 0,
         height: 0,
+        snsOutput: '',
+        snsWidth: 0,
+        snsHeight: 0,
       };
     }
     return {
@@ -92,6 +115,9 @@ export function convertSvg(svg: string, options: ConvertOptions): ConvertOutcome
       ],
       width: 0,
       height: 0,
+      snsOutput: '',
+      snsWidth: 0,
+      snsHeight: 0,
     };
   }
 }

@@ -85,6 +85,9 @@ export function App() {
             output={outcome.output}
             width={outcome.width}
             height={outcome.height}
+            snsOutput={outcome.snsOutput}
+            snsWidth={outcome.snsWidth}
+            snsHeight={outcome.snsHeight}
           />
         </div>
       </main>
